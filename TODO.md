@@ -70,3 +70,7 @@
 - `/v2.0/subscription/usage` (calls left), if it does not count in the quota,
   for the test button.
 - Air quality (`/current/airquality`, paid) once the pivot format has it.
+
+## Next patch
+
+- Review r2 minors (`_lots/lot28/reviews/weatherbit-r2.md`): add tests for the spare budget lifted by an older write (`seq`), for the `writeBlock()` status, and for the wind speed bound (999 m/s); 4 reviewer mutants on the spare-budget code and bounds survive.
