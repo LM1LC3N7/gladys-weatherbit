@@ -1,61 +1,87 @@
-# Demo Devices Template
+# Weatherbit for Gladys
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+**Unofficial** connector, not affiliated with Weatherbit. It makes **Weatherbit** the weather provider of
+Gladys: current conditions and a 7-day forecast, plus, with a paid plan, the hour-by-hour forecast for 24 hours
+and the official alerts. The weather widget, the assistant and the weather-alert scene triggers of Gladys use
+it directly. Data: [Weatherbit.io](https://www.weatherbit.io).
 
-## What you get
+> This module was **never tested with a real Weatherbit key**: it is written from the API v2.0 documentation
+> (weatherbit.io/api) and checked against fake servers that follow it. Feedback is welcome.
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+## What you need
+
+- A [Weatherbit](https://www.weatherbit.io/pricing) account and its **API key** (_Account_ → _API Key_). The
+  **free** plan gives **50 calls a day**, 1 call per second, the current conditions and 7 days of forecast,
+  for **non-commercial use** (CC BY-NC 4.0 license of the data). The hourly forecast and the alerts need a
+  paid plan.
+- A new key can take a while to be activated by Weatherbit.
+- Gladys 5.1 or later, and a located house (Settings → Houses).
 
 ## Configuration
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+| Field                       | Role                                                                                                                                                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API key                     | Kept by Gladys in its database, never shown again; sent only to Weatherbit (api.weatherbit.io). Weatherbit takes it in the address of each request: it never appears in the logs, the status, `/data` or an error message. |
+| Refresh interval            | 60 minutes by default (30 to 360) for the current conditions and the alerts. The forecasts are read at most every 3 hours (and never more often than the interval).                                                        |
+| Budget (calls per 24 hours) | 45 by default (5 to 100,000): the free quota of 50 minus a margin.                                                                                                                                                         |
+| Hourly forecast (paid plan) | Off by default. The next 24 hours: one more call every 3 hours.                                                                                                                                                            |
+| Weather alerts (paid plan)  | Off by default. One more call per interval.                                                                                                                                                                                |
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+The **Test Weatherbit** button makes one call (the current conditions at your first located house, or at
+Greenwich when no house has a position): it says whether Weatherbit accepts the key and how many calls were
+made in the last 24 hours. It works at most once every 30 seconds, and not during a pause nor once the budget
+is reached. The copy it gets is then served to Gladys.
 
-## Actions
+## Quota and pace
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+- Gladys asks for the weather when a dashboard shows, when the assistant answers, and every 30 minutes for the
+  alerts. The module answers with the kept copies while they are younger than their interval. With the
+  defaults and the free plan: **about 32 calls a day** for one house (24 for the current conditions, 8 for the
+  forecast). Two houses in different places double it: raise the interval to 120 minutes then.
+- **One call at a time**, never two within 1.1 seconds (Weatherbit allows 1 call per second).
+- Each call is counted before it leaves, over a **rolling 24 hours**, in one-hour slices: the count is never
+  below the calls of any 24 hours, whether Weatherbit resets its quota at midnight UTC or not. Once the budget
+  is reached, nothing leaves until the oldest call is 24 hours old; the kept copies are served meanwhile. The
+  count is kept in `/data`; when it is unreadable there, it is not reset: only 2 calls are allowed for the next
+  25 hours.
+- **HTTP 429** (too many calls or the daily quota used up): a pause from the `Retry-After` header (compared
+  with Weatherbit's `Date` header), between 60 s and 6 hours; without it, 15 minutes, then doubled.
+- **Server error, unreadable, too large (over 1 MB) or missing answer** on the current conditions: a pause of
+  60 s, doubled at each failure up to 1 hour. On the forecasts or the alerts: no pause, only that data set of
+  that location is asked again after one interval.
+- **204, 400, 404…**: no data for this location; only this location is held back for one interval.
+- **403 on the hourly forecast, the daily forecast or the alerts**: not in your plan. It is never a refusal of
+  the key; the data set is not asked for 24 hours (or until another key), and the status says so.
+- Gladys waits 15 s for an answer: a call that cannot end in time does not leave.
+- The copies are served for at most 2 hours for the current conditions and the alerts, 6 hours for the hourly
+  forecast and 24 hours for the daily forecast, always with their own date (never presented as new); past hours
+  and days are dropped. Without current conditions under 2 hours old: an error, and Gladys falls back to its
+  next provider.
+- The pauses, the count and the copies are kept in `/data`: a restart does not trigger a call.
 
-## Scenes
+## Refused key
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
+Only a 401 or 403 from Weatherbit (with its error message) on the **current conditions** is about the key; an
+error page from a proxy causes a pause, not a refusal. One refusal stops nothing: the request is made once
+more. Refused **twice in a row**, the key is recorded as refused and no request leaves with it anymore. Saving
+another key while the module runs gets it tried: the refusal of the old key never holds it back. `/data` keeps only **two bytes** of salted hashes of
+the key: after a restart, a new key whose two bytes happen to match (1 chance in 65,536) stays held until a
+success of the **Test Weatherbit** button, which ignores the refusal (not a pause nor the budget) and lifts it
+on success.
 
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+## What is sent to Weatherbit
 
-## Dashboard
+The coordinates of the house rounded to 3 decimals (about 100 m), the API key, and metric units (the
+conversions to °F, mph, inches and miles are made in Gladys, one copy serves both systems). No language, no
+name. `/data/state.json` holds the call count, the pause, the two bytes of a refused key, the data sets not in
+the plan, and the last answers, without coordinates nor city name; each is filed under a salted hash of the
+rounded location (with the salt beside it, the location can be brute-forced, and the alerts name their
+regions). `/data` stays on your Gladys server.
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+## How Gladys gets the data
 
-## Troubleshooting
-
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+This is a **weather** integration: no devices, no states, no Discovery screen. Gladys asks the module, which
+answers in the weather format of Gladys: temperature, feels-like, dew point, humidity, sea-level pressure, wind
+and gusts, direction, visibility, cloud cover, UV index, day or night, sunrise and sunset; per day, minimum,
+maximum, condition, rain and its probability; per hour, the same values. A missing or unreadable value is left
+out, never sent as 0.

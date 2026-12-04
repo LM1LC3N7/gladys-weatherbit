@@ -1,67 +1,91 @@
-# Template de démonstration
+# Weatherbit pour Gladys
 
-Ceci est la documentation utilisateur de l'intégration. Gladys ré-héberge ce
-fichier et affiche un lien **Documentation** permanent vers lui dans l'écran
-de configuration (dans la langue de l'utilisateur, avec l'anglais en repli) —
-c'est au moment de configurer que l'utilisateur en a le plus besoin. Gardez
-les courtes indications d'accueil dans les blocs `section` du `config_schema`
-du manifest ; mettez ici le pas-à-pas détaillé (captures d'écran, dépannage…).
+Connecteur **non officiel**, sans lien avec Weatherbit. Il fait de **Weatherbit** le fournisseur météo de
+Gladys : conditions actuelles et prévisions sur 7 jours, plus, avec un abonnement payant, les prévisions heure
+par heure sur 24 heures et les alertes officielles. Le widget météo, l'assistant et les déclencheurs de scène
+d'alerte météo de Gladys s'en servent directement. Données : [Weatherbit.io](https://www.weatherbit.io).
 
-## Ce que vous obtenez
+> Ce module n'a **jamais été testé avec une vraie clé** Weatherbit : il est écrit d'après la documentation de
+> l'API v2.0 (weatherbit.io/api) et vérifié contre de faux serveurs qui la suivent. Vos retours sont les
+> bienvenus.
 
-Six appareils de démonstration apparaissent après l'installation : une
-station météo (vraies données Open-Meteo), un interrupteur, une lampe
-variable, une prise connectée avec mesure de puissance, un détecteur de
-mouvement et une caméra.
+## Ce qu'il faut
+
+- Un compte [Weatherbit](https://www.weatherbit.io/pricing) et sa **clé d'API** (_Account_ → _API Key_).
+  L'abonnement **gratuit** donne **50 appels par jour**, 1 appel par seconde, les conditions actuelles et
+  7 jours de prévisions, pour un **usage non commercial** (licence CC BY-NC 4.0 des données). Les prévisions
+  horaires et les alertes demandent un abonnement payant.
+- Une nouvelle clé peut mettre un moment à être activée chez Weatherbit.
+- Gladys 5.1 ou plus récent, et une maison localisée (Paramètres → Maisons).
 
 ## Configuration
 
-1. Ouvrez l'onglet **Configuration** de l'intégration.
-2. Renseignez la **latitude** et la **longitude** que la station météo de
-   démonstration doit observer (Paris par défaut), et choisissez votre unité
-   de température. L'**intervalle de rafraîchissement** règle la fréquence
-   de lecture de la station météo et de la puissance de la prise : toutes
-   les 5 minutes par défaut, toutes les minutes au plus.
-3. Enregistrez : les appareils apparaissent dans l'onglet **Découverte**,
-   prêts à être ajoutés.
+| Champ                         | Rôle                                                                                                                                                                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Clé d'API                     | Gardée par Gladys dans sa base, jamais réaffichée ; envoyée seulement à Weatherbit (api.weatherbit.io). Weatherbit la prend dans l'adresse de chaque requête : elle n'apparaît ni dans les journaux, ni dans le statut, ni dans `/data`, ni dans une erreur. |
+| Intervalle de lecture         | 60 minutes par défaut (30 à 360) pour les conditions actuelles et les alertes. Les prévisions sont lues au plus toutes les 3 heures (et jamais plus souvent que l'intervalle).                                                                               |
+| Budget (appels sur 24 heures) | 45 par défaut (5 à 100 000) : le quota gratuit de 50 moins une marge.                                                                                                                                                                                        |
+| Prévisions horaires (payant)  | Désactivées par défaut. Les 24 prochaines heures : un appel de plus toutes les 3 heures.                                                                                                                                                                     |
+| Alertes météo (payant)        | Désactivées par défaut. Un appel de plus par intervalle.                                                                                                                                                                                                     |
 
-Le réglage **Préférer la connexion locale** pilote la prise de
-démonstration : elle affiche en badge le canal réellement utilisé (local ou
-cloud), avec un point orange quand elle fonctionne en mode dégradé (local
-refusé, bascule cloud).
+Le bouton **Tester Weatherbit** fait un appel (les conditions actuelles à votre première maison localisée, ou à
+Greenwich si aucune maison n'a de position) : il dit si Weatherbit accepte la clé et combien d'appels ont été
+faits sur les dernières 24 heures. Il fonctionne au plus une fois toutes les 30 secondes, et pas pendant une
+pause ni une fois le budget atteint. La copie qu'il obtient sert ensuite à Gladys.
 
-## Actions
+## Quota et rythme
 
-- **Tester le fournisseur météo** — effectue une requête en direct vers
-  Open-Meteo et affiche la température et l'humidité actuelles sous le
-  bouton.
-- **Identifier un appareil** — choisissez un de vos appareils dans la liste
-  et il se signale (la lampe de démonstration « clignote » dans les logs).
+- Gladys demande la météo quand un tableau de bord s'affiche, quand l'assistant répond, et toutes les
+  30 minutes pour les alertes. Le module répond avec les copies gardées tant qu'elles ont moins d'un
+  intervalle. Avec les réglages par défaut et l'abonnement gratuit : **environ 32 appels par jour** pour une
+  maison (24 pour les conditions actuelles, 8 pour les prévisions). Deux maisons à des endroits différents
+  doublent ce nombre : montez alors l'intervalle à 120 minutes.
+- **Un seul appel à la fois**, et jamais deux à moins de 1,1 seconde (Weatherbit permet 1 appel par seconde).
+- Chaque appel est compté avant de partir, sur **24 heures glissantes**, par tranches d'une heure : le compte
+  n'est jamais inférieur aux appels de n'importe quelles 24 heures, que Weatherbit remette son quota à zéro à
+  minuit UTC ou non. Le budget atteint, plus rien ne part avant que le plus ancien appel ait 24 heures ; les
+  copies gardées sont servies en attendant. Le compte est gardé dans `/data` ; s'il y est illisible, il n'est
+  pas remis à zéro : seuls 2 appels sont permis pendant les 25 heures suivantes.
+- **HTTP 429** (trop d'appels ou quota du jour épuisé) : pause selon l'en-tête `Retry-After` (comparé à
+  l'en-tête `Date` de Weatherbit), entre 60 s et 6 heures ; sans en-tête, 15 minutes puis doublée.
+- **Erreur serveur, réponse illisible, trop grande (plus de 1 Mo) ou absente** sur les conditions actuelles :
+  pause de 60 s, doublée à chaque échec jusqu'à 1 heure. Sur les prévisions ou les alertes : pas de pause,
+  seule cette donnée de ce lieu est redemandée après un intervalle.
+- **204, 400, 404…** : pas de données pour ce lieu ; seul ce lieu est retenu pendant un intervalle.
+- **403 sur les prévisions horaires, les prévisions par jour ou les alertes** : hors de votre abonnement. Ce
+  n'est jamais un refus de la clé ; la donnée n'est plus demandée pendant 24 heures (ou jusqu'à une autre
+  clé), et le statut le dit.
+- Gladys attend 15 s une réponse : un appel qui ne peut pas finir à temps ne part pas.
+- Les copies sont servies au plus 2 heures pour les conditions actuelles et les alertes, 6 heures pour les
+  prévisions horaires et 24 heures pour les prévisions par jour, toujours avec leur propre date (jamais
+  présentées comme neuves) ; les heures et les jours passés sont retirés. Sans conditions actuelles de moins de
+  2 heures : une erreur, et Gladys passe à son fournisseur suivant.
+- Les pauses, le compte et les copies sont gardés dans `/data` : un redémarrage ne relance pas d'appel.
 
-## Scènes
+## Clé refusée
 
-L'intégration ajoute ses propres cartes à l'éditeur de scènes (Gladys 5.1
-ou plus récent), dans la catégorie **Intégrations** :
+Seul un 401 ou un 403 de Weatherbit (avec son message d'erreur) sur les **conditions actuelles** concerne la
+clé ; une page d'erreur d'un intermédiaire déclenche une pause, pas un refus. Un refus isolé n'arrête rien :
+la requête est refaite une fois. Refusée **deux fois de suite**, la clé est notée comme refusée et plus aucune
+requête ne part avec elle. Enregistrer une autre clé pendant que le module tourne la fait essayer : le refus de
+l'ancienne ne la retient jamais.
+`/data` ne garde que **deux octets** d'empreintes salées de la clé : après un redémarrage, une nouvelle clé dont
+les deux octets tombent pareil (1 chance sur 65 536) reste retenue jusqu'à un succès du bouton **Tester
+Weatherbit**, qui passe outre le refus (pas une pause ni le budget) et le lève en cas de succès.
 
-- **Mouvement détecté** (déclencheur) — lance la scène quand un détecteur
-  de démonstration voit bouger quelque chose. Choisissez éventuellement le
-  détecteur et ce qui a bougé (personne, animal) ; laissés vides, toute
-  détection correspond. Les actions suivantes peuvent lire ce qui a bougé
-  avec `{{triggerEvent.data.target}}`.
-- **Identifier un appareil** (action) — fait se signaler l'appareil choisi.
-  Elle indique si l'appareil a pu se signaler, pour que les actions
-  suivantes puissent en dépendre.
+## Ce qui est envoyé à Weatherbit
 
-## Tableau de bord
+Les coordonnées de la maison arrondies à 3 décimales (environ 100 m), la clé d'API, et les unités métriques
+(les conversions en °F, mph, pouces et miles sont faites dans Gladys, une copie sert les deux systèmes). Ni
+langue, ni nom. `/data/state.json` contient le compte des appels, la pause, les deux octets d'une clé refusée,
+les données hors abonnement, et les dernières réponses, sans coordonnées ni nom de ville ; chacune est rangée
+sous une empreinte salée du lieu arrondi (avec le sel à côté, le lieu peut être retrouvé par force brute, et les
+alertes nomment leurs régions). `/data` reste sur votre serveur Gladys.
 
-Ajoutez le widget **État de la démo** à un tableau de bord : il affiche en
-direct la température de la station météo et la puissance de la prise du
-bureau, la connexion utilisée par la prise (en orange si dégradée) et la
-position observée. Son bouton **Identifier la lampe** fait se signaler la
-lampe de démonstration.
+## Comment Gladys reçoit les données
 
-## Dépannage
-
-L'intégration journalise tout ce qu'elle fait : consultez les logs de
-l'intégration depuis l'interface Gladys (ou `docker logs` sur l'hôte) avec
-`LOG_LEVEL=debug` pour le détail complet.
+C'est une intégration de type **météo** : pas d'appareils, pas d'états, pas d'écran Découverte. Gladys
+interroge le module, qui répond au format météo de Gladys : température, ressenti, point de rosée, humidité,
+pression au niveau de la mer, vent et rafales, direction, visibilité, couverture nuageuse, indice UV, jour ou
+nuit, lever et coucher du soleil ; par jour, minimum, maximum, temps, pluie et probabilité ; par heure, les
+mêmes valeurs. Une valeur absente ou illisible est laissée de côté, jamais envoyée comme 0.

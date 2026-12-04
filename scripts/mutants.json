@@ -1,0 +1,176 @@
+[
+  {
+    "name": "refusal: only after two in a row",
+    "file": "src/app.js",
+    "from": "if (!retried) return this.call(",
+    "to": "if (false) return this.call("
+  },
+  {
+    "name": "refusal: only with the error body of Weatherbit",
+    "file": "src/app.js",
+    "from": "(res.status === 401 || res.status === 403) && isApiError(res.text)",
+    "to": "res.status === 401 || res.status === 403"
+  },
+  {
+    "name": "refusal: never from an extra",
+    "file": "src/app.js",
+    "from": "if (keyAnswer && dataset !== 'current') {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "refusal: exact while running",
+    "file": "src/app.js",
+    "from": "    if (this.refusedId !== null) return this.refusedId === cfg.value.keyId;\n",
+    "to": ""
+  },
+  {
+    "name": "refusal: both marks after a restart",
+    "file": "src/app.js",
+    "from": "marks.a === this.state.refused.a && marks.b === this.state.refused.b",
+    "to": "marks.a === this.state.refused.a"
+  },
+  {
+    "name": "refusal: cleared for a new key",
+    "file": "src/app.js",
+    "from": "if (this.state?.refused && keyId && !this.isRefused(this.config)) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "budget: reached at the limit",
+    "file": "src/budget.js",
+    "from": "if (this.count(mono) >= limit) return false;",
+    "to": "if (this.count(mono) > limit) return false;"
+  },
+  {
+    "name": "budget: reserve after an unreadable count",
+    "file": "src/budget.js",
+    "from": "return this.sinceSuspect < RESERVE;",
+    "to": "return true;"
+  },
+  {
+    "name": "budget: a future start counts from now",
+    "file": "src/budget.js",
+    "from": "Math.max(0, wall - item.startWall)",
+    "to": "wall - item.startWall"
+  },
+  {
+    "name": "budget: a bucket counts one hour more",
+    "file": "src/budget.js",
+    "from": "mono - b.startMono < BUDGET_WINDOW + BUCKET",
+    "to": "mono - b.startMono < BUDGET_WINDOW"
+  },
+  {
+    "name": "budget: counted before sending",
+    "file": "src/app.js",
+    "from": "      this.state.budget.add(this.monotonic());\n",
+    "to": ""
+  },
+  {
+    "name": "spacing: honoured",
+    "file": "src/app.js",
+    "from": "const gap = this.lastSent + CALL_GAP - this.monotonic();",
+    "to": "const gap = 0;"
+  },
+  {
+    "name": "lane: one call at a time",
+    "file": "src/app.js",
+    "from": "previous.then(() => true),",
+    "to": "Promise.resolve(true),"
+  },
+  {
+    "name": "stop: cuts the spacing wait",
+    "file": "src/app.js",
+    "from": "    for (const wake of [...this.sleepers]) wake();\n",
+    "to": ""
+  },
+  {
+    "name": "stop: nothing leaves after it",
+    "file": "src/app.js",
+    "from": "      if (this.closed) throw new TextError(T.stopped);\n      if (deadline",
+    "to": "      if (deadline"
+  },
+  {
+    "name": "429: Retry-After honoured",
+    "file": "src/app.js",
+    "from": "const ms = asked ?? this.nextBackoff(PAUSE_429_BASE, PAUSE_MAX_429);",
+    "to": "const ms = this.nextBackoff(PAUSE_429_BASE, PAUSE_MAX_429);"
+  },
+  {
+    "name": "pause: honoured",
+    "file": "src/app.js",
+    "from": "    if (left > 0) {\n      return this.pause.kind",
+    "to": "    if (false) {\n      return this.pause.kind"
+  },
+  {
+    "name": "pause: kept across a restart",
+    "file": "src/app.js",
+    "from": "if (left > 0 && left <= max) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "copy: stale current never served",
+    "file": "src/app.js",
+    "from": "this.monotonic() - slot.fetchedMono <= STALE[dataset]",
+    "to": "true"
+  },
+  {
+    "name": "copy: never from the future",
+    "file": "src/app.js",
+    "from": "age < 0 ||",
+    "to": ""
+  },
+  {
+    "name": "extras: a failure pauses nothing",
+    "file": "src/app.js",
+    "from": "    if (dataset !== 'current') throw new TextError(T.unreadable(reason), { global: false });\n    this.setPause",
+    "to": "    this.setPause"
+  },
+  {
+    "name": "extras: not asked without a current copy",
+    "file": "src/app.js",
+    "from": "      if (dataset !== 'current' && !this.fresh(this.cache.get(key), 'current')) break;\n",
+    "to": ""
+  },
+  {
+    "name": "hold: not in plan respected",
+    "file": "src/app.js",
+    "from": "      if (this.holds[d] > mono) return false;\n",
+    "to": ""
+  },
+  {
+    "name": "hold: location not served respected",
+    "file": "src/app.js",
+    "from": "      if (held && mono < held.until) return false;\n",
+    "to": ""
+  },
+  {
+    "name": "deadline: no call without time",
+    "file": "src/app.js",
+    "from": "      if (deadline - this.monotonic() < MIN_CALL_TIME) throw new TextError(T.noTime);\n      return await fn();",
+    "to": "      return await fn();"
+  },
+  {
+    "name": "alerts: expired ones dropped",
+    "file": "src/pivot.js",
+    "from": "(a) => !(serverNowMs !== undefined && a.expires && Date.parse(a.expires) <= serverNowMs),",
+    "to": "(a) => Boolean(a),"
+  },
+  {
+    "name": "config: the key checked",
+    "file": "src/config.js",
+    "from": "/^[A-Za-z0-9]{16,64}$/",
+    "to": "/^.+$/"
+  },
+  {
+    "name": "values: a text is never a number",
+    "file": "src/pivot.js",
+    "from": "const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);",
+    "to": "const num = (v) => (v === undefined || v === null ? undefined : Number(v));"
+  },
+  {
+    "name": "units: always metric",
+    "file": "src/weatherbit.js",
+    "from": "if (dataset !== 'alerts') params.set('units', 'M');",
+    "to": ""
+  }
+]
