@@ -11,9 +11,17 @@ import { SEVERITY_RANK, toAlertType, toCondition, toSeverity } from './condition
 
 // Strict values: a missing, null, text or non-finite value stays unknown.
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-const nonNegative = (v) => (num(v) !== undefined && v >= 0 ? v : undefined);
 const percent = (v) => (num(v) !== undefined && v >= 0 && v <= 100 ? v : undefined);
 const degrees = (v) => (num(v) !== undefined && v >= 0 && v <= 360 ? v : undefined);
+// Plausible ranges: Weatherbit marks a missing value with a sentinel (-999,
+// or 0 for a pressure or a visibility); out of range = unknown, never a measure.
+const within = (lo, hi) => (v) => (num(v) !== undefined && v >= lo && v <= hi ? v : undefined);
+const celsius = within(-90, 65);
+const hpa = within(300, 1100);
+const speed = within(0, 120);
+const km = (v) => (num(v) !== undefined && v > 0 && v <= 1000 ? v : undefined);
+const mm = within(0, 2000);
+const uv = within(0, 25);
 const code = (v) => (Number.isInteger(v) && v >= 0 && v < 10_000 ? v : undefined);
 // A Unix time in seconds between 2000 and 2100, as an ISO string.
 const unix = (v) =>
@@ -66,17 +74,17 @@ export function parseCurrent(text) {
   const d = obj(dataOf(envelope(text))[0]);
   const current = {
     asOf: unix(d.ts) ?? utc(d.ob_time),
-    temperature: num(d.temp),
-    apparent: num(d.app_temp),
-    dewPoint: num(d.dewpt),
+    temperature: celsius(d.temp),
+    apparent: celsius(d.app_temp),
+    dewPoint: celsius(d.dewpt),
     humidity: percent(d.rh),
-    pressure: nonNegative(d.slp) ?? nonNegative(d.pres),
-    windSpeed: nonNegative(d.wind_spd),
-    windGust: nonNegative(d.gust),
+    pressure: hpa(d.slp) ?? hpa(d.pres),
+    windSpeed: speed(d.wind_spd),
+    windGust: speed(d.gust),
     windDirection: degrees(d.wind_dir),
-    visibility: nonNegative(d.vis),
+    visibility: km(d.vis),
     cloudCover: percent(d.clouds),
-    uvIndex: nonNegative(d.uv),
+    uvIndex: uv(d.uv),
     condition: code(obj(d.weather).code),
     isDay: isDay(d.pod),
   };
@@ -147,15 +155,15 @@ export function parseDaily(text) {
       if (date === undefined || !Number.isFinite(Date.parse(`${date}T12:00:00Z`))) return null;
       return {
         noon: localNoon(date, timezone),
-        min: num(d.min_temp),
-        max: num(d.max_temp),
+        min: celsius(d.min_temp),
+        max: celsius(d.max_temp),
         condition: code(obj(d.weather).code),
-        precipitation: nonNegative(d.precip),
+        precipitation: mm(d.precip),
         precipitationChance: percent(d.pop),
-        uvIndex: nonNegative(d.uv),
+        uvIndex: uv(d.uv),
         humidity: percent(d.rh),
-        windSpeed: nonNegative(d.wind_spd),
-        windGust: nonNegative(d.wind_gust_spd),
+        windSpeed: speed(d.wind_spd),
+        windGust: speed(d.wind_gust_spd),
         windDirection: degrees(d.wind_dir),
         sunrise: unix(d.sunrise_ts),
         sunset: unix(d.sunset_ts),
@@ -176,17 +184,17 @@ export function parseHourly(text) {
       const h = obj(raw);
       return {
         start: unix(h.ts) ?? utc(h.timestamp_utc),
-        temperature: num(h.temp),
-        apparent: num(h.app_temp),
+        temperature: celsius(h.temp),
+        apparent: celsius(h.app_temp),
         humidity: percent(h.rh),
-        pressure: nonNegative(h.slp) ?? nonNegative(h.pres),
-        windSpeed: nonNegative(h.wind_spd),
-        windGust: nonNegative(h.wind_gust_spd),
+        pressure: hpa(h.slp) ?? hpa(h.pres),
+        windSpeed: speed(h.wind_spd),
+        windGust: speed(h.wind_gust_spd),
         windDirection: degrees(h.wind_dir),
         cloudCover: percent(h.clouds),
-        precipitation: nonNegative(h.precip),
+        precipitation: mm(h.precip),
         precipitationChance: percent(h.pop),
-        uvIndex: nonNegative(h.uv),
+        uvIndex: uv(h.uv),
         condition: code(obj(h.weather).code),
         isDay: isDay(h.pod),
       };

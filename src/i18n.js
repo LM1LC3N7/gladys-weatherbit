@@ -75,6 +75,14 @@ export const T = {
     en: '/data/state.json is unreadable: read again every 10 s, nothing is sent to Weatherbit meanwhile.',
     fr: "/data/state.json est illisible : relu toutes les 10 s, rien n'est envoyé à Weatherbit en attendant.",
   },
+  notWritable: {
+    en: '/data/state.json cannot be written: the calls cannot be counted, nothing is sent to Weatherbit until a write succeeds.',
+    fr: "/data/state.json ne peut pas être écrit : les appels ne peuvent pas être comptés, rien n'est envoyé à Weatherbit avant qu'une écriture réussisse.",
+  },
+  reserveUsed: (ms) => ({
+    en: `/data/state.json cannot be written: the reserve of 2 calls is used, nothing more is sent until a write succeeds (or for ${duration(ms)}).`,
+    fr: `/data/state.json ne peut pas être écrit : la réserve de 2 appels est utilisée, plus rien n'est envoyé avant qu'une écriture réussisse (ou pendant ${duration(ms)}).`,
+  }),
   configUnread: (ms) => ({
     en: `The configuration could not be read from Gladys: new try in ${Math.ceil(ms / 1000)} s.`,
     fr: `La configuration n'a pas pu être lue depuis Gladys : nouvel essai dans ${Math.ceil(ms / 1000)} s.`,

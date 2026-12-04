@@ -64,6 +64,16 @@ export class Budget {
     }
   }
 
+  /** Take back the last call counted (it did not leave). */
+  remove() {
+    const last = this.buckets.at(-1);
+    if (last) {
+      last.n -= 1;
+      if (last.n <= 0) this.buckets.pop();
+    }
+    if (this.suspectUntil !== null && this.sinceSuspect > 0) this.sinceSuspect -= 1;
+  }
+
   /** How long until a call leaves the window (when the count is at the limit). */
   freeIn(mono) {
     this.prune(mono);

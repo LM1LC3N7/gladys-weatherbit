@@ -98,6 +98,36 @@ test('answers: the envelope first, strict values', () => {
   assert.equal(a[2].severity, 'minor');
 });
 
+test('sentinel values of Weatherbit (-999, a pressure or visibility of 0) stay unknown', () => {
+  assert.throws(() => parseCurrent(JSON.stringify(currentBody({ temp: -999 }))), AnswerError);
+  const c = parseCurrent(
+    JSON.stringify(
+      currentBody({
+        slp: 0,
+        pres: 0,
+        app_temp: -999,
+        dewpt: -999,
+        vis: 0,
+        wind_spd: -999,
+        uv: -999,
+      }),
+    ),
+  );
+  for (const field of ['pressure', 'apparent', 'dewPoint', 'visibility', 'windSpeed', 'uvIndex']) {
+    assert.equal(c[field], undefined, field);
+  }
+  assert.equal(parseCurrent(JSON.stringify(currentBody({ slp: 0 }))).pressure, 1004.1);
+  const hours = hourlyBody();
+  hours.data[0].temp = -999;
+  hours.data[1].slp = 0;
+  const parsed = parseHourly(JSON.stringify(hours));
+  assert.equal(parsed.length, hours.data.length - 1);
+  assert.equal(parsed[0].pressure, undefined);
+  const days = dailyBody();
+  days.data[2].max_temp = -999;
+  assert.equal(parseDaily(JSON.stringify(days)).length, days.data.length - 1);
+});
+
 test('local noon: east, west, the change of hour, and no readable zone', () => {
   assert.equal(localNoon('2026-11-11', 'Europe/Paris'), '2026-11-11T11:00:00.000Z');
   assert.equal(localNoon('2026-07-11', 'Europe/Paris'), '2026-07-11T10:00:00.000Z');
@@ -188,11 +218,11 @@ test('budget: never below the calls of any 24 hours; future dates count from now
   assert.equal(Budget.from(undefined, 0, wall).allows(0, 45), true, 'a new /data');
 });
 
-test('store: missing = empty; unreadable, too large, truncated = an error', async (t) => {
+test('store: missing = null; unreadable, too large, truncated = an error', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'weatherbit-store-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const store = new Store({ dir });
-  assert.deepEqual(await store.read(), {});
+  assert.equal(await store.read(), null);
   await store.save({ a: 1 });
   assert.deepEqual(await store.read(), { a: 1 });
   await writeFile(join(dir, 'state.json'), '{"a":');
@@ -207,13 +237,30 @@ test('store: missing = empty; unreadable, too large, truncated = an error', asyn
   await assert.rejects(new Store({ dir: sub }).read(), /EISDIR/);
 
   for (const code of ['EACCES', 'EIO']) {
-    const fs = {
-      readFile: async () => {
-        throw Object.assign(new Error(code), { code });
-      },
+    const fail = async () => {
+      throw Object.assign(new Error(code), { code });
     };
-    await assert.rejects(new Store({ dir, fs }).read(), new RegExp(code));
+    const file = { size: 10, isDirectory: () => false };
+    await assert.rejects(
+      new Store({ dir, fs: { stat: fail, readFile: fail } }).read(),
+      new RegExp(code),
+    );
+    await assert.rejects(
+      new Store({ dir, fs: { stat: async () => file, readFile: fail } }).read(),
+      new RegExp(code),
+    );
   }
+  // A file over 1 MB is refused from its size, never read.
+  let reads = 0;
+  const huge = {
+    stat: async () => ({ size: 50_000_000, isDirectory: () => false }),
+    readFile: async () => {
+      reads += 1;
+      return '{}';
+    },
+  };
+  await assert.rejects(new Store({ dir, fs: huge }).read(), /too large/);
+  assert.equal(reads, 0);
   const failing = new Store({
     dir,
     fs: {
@@ -224,4 +271,30 @@ test('store: missing = empty; unreadable, too large, truncated = an error', asyn
   });
   await assert.rejects(failing.save({ a: 1 }), /EROFS/);
   await failing.flush();
+});
+
+test('store: a hanging write keeps one write waiting, the newest state, never a queue', async () => {
+  const written = [];
+  let release;
+  let started = 0;
+  const fs = {
+    writeFile: async (path, text) => {
+      started += 1;
+      if (started === 1) await new Promise((resolve) => (release = resolve));
+      written.push(text);
+    },
+    rename: async () => {},
+  };
+  const store = new Store({ dir: '/nowhere', fs });
+  const first = store.save({ n: 0 });
+  await new Promise((resolve) => setImmediate(resolve)); // the first write runs and hangs
+  const later = [];
+  for (let n = 1; n <= 1000; n += 1) later.push(store.save({ n }));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(started, 1);
+  release();
+  await first;
+  await Promise.all(later);
+  assert.deepEqual(written, ['{"n":0}', '{"n":1000}']);
+  await store.flush();
 });

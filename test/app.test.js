@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createFakeGladys } from '@gladysassistant/integration-sdk/testing';
 import { WeatherbitApp, refusalMarks } from '../src/app.js';
-import { ACTIONS, CALL_GAP } from '../src/constants.js';
+import { ACTIONS, CALL_GAP, MAX_CACHE_ENTRIES } from '../src/constants.js';
 import { Store } from '../src/store.js';
 import { testClock } from './helpers/clock.js';
 import {
@@ -33,7 +33,8 @@ let fake;
 const apps = [];
 afterEach(async () => {
   fake?.restore();
-  for (const app of apps.splice(0)) await app.stop();
+  // stop() may wait for /data on the test clock (at most about 1 s): drive it.
+  for (const { app, clock } of apps.splice(0)) await drive(clock, app.stop(), { total: 5_000 });
 });
 
 async function setup({
@@ -68,7 +69,7 @@ async function setup({
     timers,
     store: new Store({ fs }),
   });
-  apps.push(app);
+  apps.push({ app, clock });
   gladys.onWeatherGet((options) => app.getWeather(options));
   gladys.onAction(ACTIONS.TEST, () => app.testConnection());
   await gladys.connect();
@@ -501,6 +502,7 @@ test('stop() ends a spacing wait: nothing leaves after it', async () => {
   // let the first call leave, then stop while the second waits its gap
   for (let i = 0; i < 20 && fake.calls.length < 1; i += 1) await ctx.clock.advance(10);
   assert.equal(fake.calls.length, 1);
+  const writes = ctx.fs.writeStarts;
   await ctx.app.stop();
   await ctx.clock.settle();
   assert.equal(ctx.clock.pending.size, 0, 'the spacing wait is cut, not left to run');
@@ -509,6 +511,7 @@ test('stop() ends a spacing wait: nothing leaves after it', async () => {
   assert.equal(fake.calls.length, 1);
   assert.equal(ctx.clock.pending.size, 0);
   assert.equal(ctx.app.state.budget.count(ctx.clock.monotonic()), 1, 'nothing counted after stop');
+  assert.equal(ctx.fs.writeStarts, writes, 'nothing written after stop');
 });
 
 test('timers late under load: no call leaves with less than 1.5 s before Gladys gives up', async () => {
@@ -517,6 +520,8 @@ test('timers late under load: no call leaves with less than 1.5 s before Gladys 
   assert.equal(ack.success, true, 'the current conditions are answered');
   assert.deepEqual(paths(), ['/current']);
   assert.equal(ctx.app.state.budget.count(ctx.clock.monotonic()), 1, 'nothing counted either');
+  await ctx.clock.settle();
+  assert.equal(onDisk(ctx.fs), 1, 'nor written in /data');
 });
 
 test('one call at a time: a slow answer holds the next location back', async () => {
@@ -560,4 +565,191 @@ test('the copies survive a restart (no call inside the interval), never from the
   const future = await setup({ initial: saved });
   await ask(future);
   assert.equal(paths()[0], '/current');
+});
+
+// --- /data that cannot be written, stop(), key change, bounds (review r1) -----
+
+const RATE_LIMITED = () =>
+  json({ error: 'Rate limit exceeded' }, { status: 429, headers: { 'retry-after': '7200' } });
+const near = (i) => ({ ...REQUEST, latitude: 40 + i / 100 });
+const onDisk = (fs) => fs.state().calls.buckets.reduce((sum, b) => sum + b.n, 0);
+
+test('/data not writable: 2 calls of reserve, then none; 40 restarts never add a call', async () => {
+  const config = { ...CONFIG, refresh_minutes: 30 };
+  const ctx = await setup({ config });
+  await ask(ctx);
+  let sent = fake.calls.length;
+  assert.equal(sent, 2);
+  ctx.fs.failWrites = true;
+  for (let i = 0; i < 3; i += 1) await ask(ctx, near(i));
+  sent += fake.calls.length - 2;
+  assert.equal(sent, 4, 'the reserve: 2 calls');
+  assert.match((await status(ctx.gladys)).message.en, /reserve of 2 calls is used/);
+  let last = ctx;
+  for (let i = 0; i < 40; i += 1) {
+    await last.app.stop();
+    await ctx.clock.advance(1_000);
+    last = await setup({ fs: ctx.fs, clock: ctx.clock, config });
+    await ask(last, near(i));
+    sent += fake.calls.length;
+  }
+  assert.equal(sent, 4, 'a restart on a /data that cannot be written sends nothing');
+  assert.ok(sent <= 45);
+  assert.match(
+    (await status(last.gladys)).message.en,
+    /cannot be written: the calls cannot be counted/,
+  );
+  // The writes work again: the count is written, then the call leaves.
+  ctx.fs.failWrites = false;
+  assert.equal((await ask(last, near(99))).success, true);
+  assert.equal(onDisk(ctx.fs), 2 + fake.calls.length);
+});
+
+test('429 then restarts while /data cannot be written: no call before the end of the pause', async () => {
+  const ctx = await setup();
+  await ask(ctx);
+  await ctx.clock.advance(61 * MIN);
+  ctx.fs.failWrites = true;
+  ctx.state.handler = RATE_LIMITED;
+  await ask(ctx);
+  assert.equal(fake.calls.length, 3);
+  assert.equal(ctx.app.pause.kind, '429');
+  let sent = 0;
+  let last;
+  for (let i = 0; i < 5; i += 1) {
+    await ctx.clock.advance(MIN);
+    last = await setup({ fs: ctx.fs, clock: ctx.clock });
+    await ask(last);
+    sent += fake.calls.length;
+  }
+  assert.equal(sent, 0, 'the copy is due, yet nothing leaves');
+  ctx.fs.failWrites = false;
+  await ctx.clock.advance(2 * HOUR);
+  assert.equal((await ask(last)).success, true);
+});
+
+test('a write slower than 1 s is a failed one: the reserve, lifted once a write lands', async () => {
+  const config = { ...CONFIG, refresh_minutes: 30 };
+  const ctx = await setup({ config });
+  await ask(ctx);
+  const held = [];
+  ctx.fs.hold = () => new Promise((resolve) => held.push(resolve));
+  for (let i = 0; i < 3; i += 1) {
+    await ctx.clock.advance(30 * MIN);
+    await ask(ctx);
+  }
+  assert.equal(fake.calls.length, 4, 'the reserve: 2 calls');
+  assert.match((await status(ctx.gladys)).message.en, /reserve of 2 calls is used/);
+  ctx.fs.hold = null;
+  for (const resolve of held.splice(0)) resolve();
+  await ctx.clock.settle();
+  assert.equal(ctx.app.writeReserve, null);
+  await ctx.clock.advance(30 * MIN);
+  await ask(ctx);
+  assert.equal(fake.calls.length, 5);
+  assert.equal(onDisk(ctx.fs), 5);
+});
+
+test('the count is on disk before the first byte of each call', async () => {
+  const fs = memoryFs();
+  const seen = [];
+  const ctx = await setup({
+    fs,
+    handler: (call) => {
+      seen.push(onDisk(fs));
+      return weatherbit(call);
+    },
+  });
+  fs.hold = () => new Promise((resolve) => ctx.clock.timers.setTimeout(resolve, 300));
+  await ask(ctx);
+  assert.deepEqual(seen, [1, 2]);
+});
+
+test('a slow write leaving too little time: nothing sent, nothing counted', async () => {
+  const clock = testClock();
+  const ctx = await setup({
+    clock,
+    handler: async (call) => {
+      if (call.url.pathname.endsWith('/current')) {
+        await new Promise((resolve) => clock.timers.setTimeout(resolve, 10_800));
+      }
+      return weatherbit(call);
+    },
+  });
+  ctx.fs.hold = () => new Promise((resolve) => clock.timers.setTimeout(resolve, 400));
+  const ack = await ask(ctx);
+  assert.equal(ack.success, true);
+  assert.deepEqual(paths(), ['/current']);
+  assert.equal(ctx.app.state.budget.count(clock.monotonic()), 1);
+});
+
+test('another key asks again the data sets outside the plan of the old one', async () => {
+  const ctx = await setup({
+    handler: (call) =>
+      call.url.pathname.endsWith('/forecast/daily') ? apiError(403) : weatherbit(call),
+  });
+  await ask(ctx);
+  assert.deepEqual(paths(), ['/current', '/forecast/daily']);
+  ctx.state.handler = weatherbit;
+  await ask(ctx);
+  assert.equal(fake.calls.length, 2, 'held 24 hours for this key');
+  await ctx.app.start({ api_key: KEY_2 });
+  await ask(ctx);
+  assert.deepEqual(paths().slice(2), ['/forecast/daily']);
+});
+
+test('the copies are bounded: the oldest location goes first', async () => {
+  const ctx = await setup();
+  for (let i = 0; i < MAX_CACHE_ENTRIES; i += 1) ctx.app.cache.set(`old${i}`, {});
+  await ask(ctx);
+  assert.equal(ctx.app.cache.size, MAX_CACHE_ENTRIES);
+  assert.ok(!ctx.app.cache.has('old0'));
+  assert.ok(ctx.app.cache.has(`old${MAX_CACHE_ENTRIES - 1}`));
+});
+
+test('a start overtaken by stop() changes and writes nothing', async () => {
+  const salt = '0123456789abcdef0123456789abcdef';
+  const refused = refusalMarks(salt, createHash('sha256').update(KEY).digest('hex'));
+  const ctx = await setup({ initial: { version: 1, salt, refused, calls: { buckets: [] } } });
+  const starting = ctx.app.start({ api_key: KEY_2 });
+  const stopping = ctx.app.stop();
+  await starting;
+  await stopping;
+  await ctx.clock.settle();
+  assert.deepEqual(ctx.fs.state().refused, refused);
+});
+
+test('stop() waits for a hanging /data about 1 s, never more; the writes do not pile up', async () => {
+  const ctx = await setup();
+  await ask(ctx);
+  ctx.fs.hold = () => new Promise(() => {});
+  const before = ctx.fs.writeStarts;
+  for (let i = 0; i < 1000; i += 1) ctx.app.persist();
+  await ctx.clock.settle();
+  assert.equal(ctx.fs.writeStarts, before + 1, 'one write runs, one waits');
+  const started = ctx.clock.monotonic();
+  let guard;
+  const outcome = await drive(
+    ctx.clock,
+    Promise.race([
+      ctx.app.stop().then(() => 'stopped'),
+      new Promise((resolve) => {
+        guard = ctx.clock.timers.setTimeout(() => resolve('hung'), 3_000);
+      }),
+    ]),
+    { total: 4_000 },
+  );
+  ctx.clock.timers.clearTimeout(guard);
+  assert.equal(outcome, 'stopped');
+  assert.ok(ctx.clock.monotonic() - started <= 1_200);
+  assert.equal(ctx.clock.pending.size, 0, 'no timer left');
+});
+
+test('a /data of {} is not a new one: only the reserve of 2 calls', async () => {
+  const ctx = await setup({ initial: {}, config: { ...CONFIG, refresh_minutes: 30 } });
+  await ask(ctx);
+  assert.equal(fake.calls.length, 2);
+  await ctx.clock.advance(30 * MIN);
+  await ask(ctx);
+  assert.equal(fake.calls.length, 2);
 });

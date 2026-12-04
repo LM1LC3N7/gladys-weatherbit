@@ -22,9 +22,14 @@
   refusal of the key.
 - Budget counted over a rolling 24 hours in one-hour slices (never below the
   calls of any 24 hours, whatever the reset time of Weatherbit), 45 by
-  default; an unreadable count in `/data` leaves a reserve of 2 calls for 25 h.
-  The quota is not billed: past it Weatherbit answers 429, so no other
-  fallback budget.
+  default; an unreadable count in `/data` (or a `{}` file) leaves a reserve of
+  2 calls for 25 h. A write of the count that fails or takes over 1 s (review
+  r1, I1): no call until a write has succeeded in this process, so 40
+  restarts on a /data that cannot be written send nothing (a per-process
+  reserve would give 2 calls per restart); once a write succeeded, a reserve
+  of 2 calls for 25 h, lifted by a write that lands after them. Limit: a 429
+  pause that could not be written is lost if /data becomes writable again
+  across a restart (nothing else can keep it).
 - The key: refused only after two 401/403 in a row on `/current` with the JSON
   error body of Weatherbit (a proxy page is a pause). `/data` keeps two 8-bit
   marks with different labels; while running, the full hash in memory decides,

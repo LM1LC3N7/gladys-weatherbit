@@ -42,8 +42,13 @@ is reached. The copy it gets is then served to Gladys.
 - Each call is counted before it leaves, over a **rolling 24 hours**, in one-hour slices: the count is never
   below the calls of any 24 hours, whether Weatherbit resets its quota at midnight UTC or not. Once the budget
   is reached, nothing leaves until the oldest call is 24 hours old; the kept copies are served meanwhile. The
-  count is kept in `/data`; when it is unreadable there, it is not reset: only 2 calls are allowed for the next
-  25 hours.
+  count is written in `/data` before the call leaves:
+  - `/data` unreadable or too slow to read (over 2 s): no call, read again every 10 s;
+  - a readable file with an unreadable count (or an empty `{}` file): the count is not reset, only 2 calls are
+    allowed for the next 25 hours;
+  - a write that fails or takes over 1 s: when no write has succeeded since the start, no call (so a restart
+    never adds a call); otherwise a reserve of 2 calls for 25 hours, then nothing until a write succeeds. The
+    status says so.
 - **HTTP 429** (too many calls or the daily quota used up): a pause from the `Retry-After` header (compared
   with Weatherbit's `Date` header), between 60 s and 6 hours; without it, 15 minutes, then doubled.
 - **Server error, unreadable, too large (over 1 MB) or missing answer** on the current conditions: a pause of
@@ -57,7 +62,8 @@ is reached. The copy it gets is then served to Gladys.
   forecast and 24 hours for the daily forecast, always with their own date (never presented as new); past hours
   and days are dropped. Without current conditions under 2 hours old: an error, and Gladys falls back to its
   next provider.
-- The pauses, the count and the copies are kept in `/data`: a restart does not trigger a call.
+- The pauses, the count and the copies are kept in `/data`: a restart does not trigger a call as long as
+  they could be written there.
 
 ## Refused key
 

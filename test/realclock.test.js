@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
 // Real clock, sped up 20 times: the spacing of the calls and the /data re-read
-// period are measured on real timers (late under load, never early), and
+// period are measured on real timers (late under load, never early), the
+// budget goes through /data across restarts with a real wall clock, and
 // stop() leaves nothing running.
 // -----------------------------------------------------------------------------
 
@@ -21,12 +22,12 @@ import {
 
 const SPEED = 20;
 
-function realClock() {
+function realClock({ startWall = Date.parse('2026-11-11T10:00:00Z') } = {}) {
   const origin = performance.now();
   const live = new Set();
   return {
     live,
-    now: () => Date.parse('2026-11-11T10:00:00Z') + (performance.now() - origin) * SPEED,
+    now: () => startWall + (performance.now() - origin) * SPEED,
     monotonic: () => (performance.now() - origin) * SPEED,
     timers: {
       setTimeout(fn, ms) {
@@ -53,8 +54,8 @@ async function until(check, label, ms = 10_000) {
   }
 }
 
-function makeApp(t, { fs = memoryFs(), config = CONFIG } = {}) {
-  const clock = realClock();
+function makeApp(t, { fs = memoryFs(), config = CONFIG, startWall } = {}) {
+  const clock = realClock({ startWall });
   const gladys = createFakeGladys({ selector: 'weatherbit', config });
   const app = new WeatherbitApp({
     gladys,
@@ -112,4 +113,43 @@ test('/data unreadable: read again every 10 s (measured), stop leaves no timer',
   const count = reads.length;
   await new Promise((resolve) => setTimeout(resolve, 250));
   assert.equal(reads.length, count);
+});
+
+test('the budget through /data, real wall clock: a restart never resets it', async (t) => {
+  // A real budget (the smallest allowed), real timers, a wall clock from Date.now().
+  const config = { ...CONFIG, daily_budget: 5 };
+  const fs = memoryFs();
+  const fake = installFetch(weatherbit);
+  t.after(() => fake.restore());
+  const start = async (startWall) => {
+    const ctx = makeApp(t, { fs, config, startWall });
+    ctx.gladys.onWeatherGet((options) => ctx.app.getWeather(options));
+    await ctx.gladys.connect();
+    await ctx.app.onConnected();
+    return ctx;
+  };
+  const at = (latitude) => ({ ...REQUEST, latitude });
+  const first = await start(Date.now());
+  assert.equal((await first.gladys.fake.weatherGet(REQUEST)).success, true);
+  assert.equal(fake.calls.length, 2);
+  await first.app.stop();
+  assert.equal(first.clock.live.size, 0);
+
+  // Restart: the count is read back (2), the copy is served without a call.
+  const second = await start(first.clock.now());
+  assert.equal((await second.gladys.fake.weatherGet(REQUEST)).success, true);
+  assert.equal(fake.calls.length, 2);
+  assert.equal(second.app.state.budget.count(second.clock.monotonic()), 2);
+  await second.gladys.fake.weatherGet(at(45.76));
+  await second.gladys.fake.weatherGet(at(43.3));
+  assert.equal(fake.calls.length, 5, 'up to the budget, not past it');
+  await second.app.stop();
+
+  const third = await start(second.clock.now());
+  const ack = await third.gladys.fake.weatherGet(at(50.63));
+  assert.equal(ack.success, false);
+  assert.equal(fake.calls.length, 5, 'never more than the budget across restarts');
+  assert.equal(third.app.state.budget.count(third.clock.monotonic()), 5);
+  await third.app.stop();
+  assert.equal(third.clock.live.size, 0);
 });

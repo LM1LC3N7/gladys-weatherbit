@@ -44,8 +44,13 @@ pause ni une fois le budget atteint. La copie qu'il obtient sert ensuite à Glad
 - Chaque appel est compté avant de partir, sur **24 heures glissantes**, par tranches d'une heure : le compte
   n'est jamais inférieur aux appels de n'importe quelles 24 heures, que Weatherbit remette son quota à zéro à
   minuit UTC ou non. Le budget atteint, plus rien ne part avant que le plus ancien appel ait 24 heures ; les
-  copies gardées sont servies en attendant. Le compte est gardé dans `/data` ; s'il y est illisible, il n'est
-  pas remis à zéro : seuls 2 appels sont permis pendant les 25 heures suivantes.
+  copies gardées sont servies en attendant. Le compte est écrit dans `/data` avant que l'appel parte :
+  - `/data` illisible ou trop lent à lire (plus de 2 s) : aucun appel, relu toutes les 10 s ;
+  - fichier lisible mais compte illisible (ou fichier vide `{}`) : le compte n'est pas remis à zéro, seuls
+    2 appels sont permis pendant les 25 heures suivantes ;
+  - écriture impossible ou de plus d'1 s : si aucune écriture n'a encore réussi depuis le démarrage, aucun
+    appel (un redémarrage n'ajoute donc jamais d'appel) ; sinon, une réserve de 2 appels pendant 25 heures,
+    puis plus rien jusqu'à ce qu'une écriture réussisse. Le statut le dit.
 - **HTTP 429** (trop d'appels ou quota du jour épuisé) : pause selon l'en-tête `Retry-After` (comparé à
   l'en-tête `Date` de Weatherbit), entre 60 s et 6 heures ; sans en-tête, 15 minutes puis doublée.
 - **Erreur serveur, réponse illisible, trop grande (plus de 1 Mo) ou absente** sur les conditions actuelles :
@@ -60,7 +65,8 @@ pause ni une fois le budget atteint. La copie qu'il obtient sert ensuite à Glad
   prévisions horaires et 24 heures pour les prévisions par jour, toujours avec leur propre date (jamais
   présentées comme neuves) ; les heures et les jours passés sont retirés. Sans conditions actuelles de moins de
   2 heures : une erreur, et Gladys passe à son fournisseur suivant.
-- Les pauses, le compte et les copies sont gardés dans `/data` : un redémarrage ne relance pas d'appel.
+- Les pauses, le compte et les copies sont gardés dans `/data` : un redémarrage ne relance pas d'appel tant
+  qu'ils ont pu y être écrits.
 
 ## Clé refusée
 

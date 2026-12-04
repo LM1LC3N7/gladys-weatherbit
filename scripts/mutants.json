@@ -172,5 +172,89 @@
     "file": "src/weatherbit.js",
     "from": "if (dataset !== 'alerts') params.set('units', 'M');",
     "to": ""
+  },
+  {
+    "name": "write: the count on disk before the first byte",
+    "file": "src/app.js",
+    "from": "const written = await this.persistWithin(SAVE_WAIT);",
+    "to": "const written = true;\n      this.persist();"
+  },
+  {
+    "name": "write: no call before a write succeeded in this process",
+    "file": "src/app.js",
+    "from": "  useWriteReserve() {\n    if (!this.written) return T.notWritable;\n",
+    "to": "  useWriteReserve() {\n"
+  },
+  {
+    "name": "write: the reserve is 2 calls",
+    "file": "src/app.js",
+    "from": "if (reserve.calls >= RESERVE) return",
+    "to": "if (false) return"
+  },
+  {
+    "name": "write: the reserve lifted by a write that lands",
+    "file": "src/app.js",
+    "from": "      if (this.writeReserve && seq >= this.writeReserve.seq) this.writeReserve = null;\n",
+    "to": ""
+  },
+  {
+    "name": "deadline: checked again after the write",
+    "file": "src/app.js",
+    "from": "      if (deadline - this.monotonic() < MIN_CALL_TIME) throw unsent(T.noTime);\n",
+    "to": ""
+  },
+  {
+    "name": "stop: the wait for /data is bounded",
+    "file": "src/app.js",
+    "from": "timer = this.timers.setTimeout(resolve, STOP_WAIT);",
+    "to": "timer = null;"
+  },
+  {
+    "name": "store: one write waits, the newest state",
+    "file": "src/store.js",
+    "from": "    if (this.waiting) {\n      this.waiting.text = text;\n      return this.waiting.done;\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "store: {} is not a new /data",
+    "file": "src/app.js",
+    "from": "const fresh = raw === null;",
+    "to": "const fresh = raw === null || Object.keys(raw).length === 0;"
+  },
+  {
+    "name": "store: the size checked before reading",
+    "file": "src/store.js",
+    "from": "      if (info.size > MAX_FILE) throw new UnreadableStateError('too large');\n",
+    "to": ""
+  },
+  {
+    "name": "values: a temperature of -999 is unknown",
+    "file": "src/pivot.js",
+    "from": "const celsius = within(-90, 65);",
+    "to": "const celsius = num;"
+  },
+  {
+    "name": "values: a pressure of 0 is unknown",
+    "file": "src/pivot.js",
+    "from": "const hpa = within(300, 1100);",
+    "to": "const hpa = (v) => (num(v) !== undefined && v >= 0 ? v : undefined);"
+  },
+  {
+    "name": "key change: the data sets outside the plan asked again",
+    "file": "src/app.js",
+    "from": "      this.holds = {};\n      this.notServed.clear();\n",
+    "to": ""
+  },
+  {
+    "name": "copies: bounded, the oldest first",
+    "file": "src/app.js",
+    "from": "    while (this.cache.size > MAX_CACHE_ENTRIES) {\n      this.cache.delete(this.cache.keys().next().value);\n    }\n",
+    "to": ""
+  },
+  {
+    "name": "start: overtaken by stop() or a newer start, it does nothing",
+    "file": "src/app.js",
+    "from": "    await this.waitState(STATE_WAIT);\n    if (gen !== this.gen || this.closed) return;\n",
+    "to": "    await this.waitState(STATE_WAIT);\n"
   }
 ]

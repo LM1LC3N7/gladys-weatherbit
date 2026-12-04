@@ -16,14 +16,14 @@
 
 ## How it works
 
-|                              |                                                                                                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Gladys asks (`onWeatherGet`) | answered from the copies of the location; the data sets due are read first: `/current`, `/forecast/daily`, then `/forecast/hourly`, `/alerts`          |
-| Pace                         | one call at a time, never two within 1.1 s; every call counted in `/data` before it leaves (rolling 24 h, one-hour slices)                             |
-| 401/403                      | on `/current` with Weatherbit's error body: tried once more, twice in a row = refused (two salted marks in `/data`); on the extras: "not in plan" 24 h |
-| 429 / errors                 | pause: `Retry-After` (60 s - 6 h) or 15 min doubled / 60 s doubled up to 1 h; an extra that fails pauses nothing                                       |
-| `/data/state.json`           | call count, pause, refused marks, holds, last answers under a salted hash of the location (no secret, no coordinates); unreadable = nothing sent       |
-| Test button                  | one call to `/current` at the first located house; lifts a refusal on success; once per 30 s                                                           |
+|                              |                                                                                                                                                                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gladys asks (`onWeatherGet`) | answered from the copies of the location; the data sets due are read first: `/current`, `/forecast/daily`, then `/forecast/hourly`, `/alerts`                                                                                                               |
+| Pace                         | one call at a time, never two within 1.1 s; every call counted in `/data` before it leaves (rolling 24 h, one-hour slices)                                                                                                                                  |
+| 401/403                      | on `/current` with Weatherbit's error body: tried once more, twice in a row = refused (two salted marks in `/data`); on the extras: "not in plan" 24 h                                                                                                      |
+| 429 / errors                 | pause: `Retry-After` (60 s - 6 h) or 15 min doubled / 60 s doubled up to 1 h; an extra that fails pauses nothing                                                                                                                                            |
+| `/data/state.json`           | call count, pause, refused marks, holds, last answers under a salted hash of the location (no secret, no coordinates); unreadable = nothing sent; a write that fails or takes over 1 s = nothing sent until one succeeded, then a reserve of 2 calls / 25 h |
+| Test button                  | one call to `/current` at the first located house; lifts a refusal on success; once per 30 s                                                                                                                                                                |
 
 ## Development
 

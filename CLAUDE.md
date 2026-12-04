@@ -51,8 +51,14 @@ test/helpers/       clock that advances, fake fetch, memory /data, keys built at
   `monotonic` clock; the wall clock only dates `/data` and drops past hours
   and days.
 - One call at a time, never two within `CALL_GAP`; a wait is cut by `stop()`.
-- Every call is counted before it leaves; the count is never lowered by an
-  unreadable `/data` (reserve of 2 calls).
+- Every call is counted and written before it leaves. `/data` unreadable or
+  slow to read = no call; an unreadable count (or `{}`) = reserve of 2 calls
+  for 25 h; a write that fails or takes over 1 s = no call until a write has
+  succeeded in this process (restarts add nothing), then a reserve of 2 calls
+  for 25 h, lifted by a write that lands. `stop()` waits for `/data` 1 s at
+  most; one write runs and one waits (the newest state).
+- Weatherbit sentinels (-999, a pressure or visibility of 0) are out of the
+  plausible ranges of `pivot.js`: unknown, never a measure.
 - A 401/403 is a refusal only on `/current`, with Weatherbit's error body,
   twice in a row; on another data set it is "not in your plan" (24 h hold).
 - An extra that fails never pauses the current conditions.

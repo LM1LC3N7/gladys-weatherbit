@@ -190,7 +190,10 @@ export function installFetch(handler, clock) {
   return { calls, restore: () => setFetch(previous) };
 }
 
-/** A /data in memory; `broken`/`slow` make reads fail or hang. */
+/**
+ * A /data in memory; `broken`/`slow` make reads fail or hang; `failWrites`
+ * makes writes fail; `hold` (a function returning a promise) delays each write.
+ */
 export function memoryFs(initial) {
   const files = new Map(initial ? [['/data/state.json', JSON.stringify(initial)]] : []);
   const fs = {
@@ -200,6 +203,15 @@ export function memoryFs(initial) {
     broken: false,
     slow: false,
     failWrites: false,
+    hold: null,
+    writeStarts: 0,
+    async stat(path) {
+      if (fs.slow) return new Promise(() => {});
+      // broken: the read itself fails (and is counted)
+      if (fs.broken) return { size: 0, isDirectory: () => false };
+      if (!files.has(path)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return { size: files.get(path).length, isDirectory: () => false };
+    },
     async readFile(path) {
       fs.reads += 1;
       if (fs.slow) return new Promise(() => {});
@@ -208,6 +220,8 @@ export function memoryFs(initial) {
       return files.get(path);
     },
     async writeFile(path, text) {
+      fs.writeStarts += 1;
+      if (fs.hold) await fs.hold();
       if (fs.failWrites) throw Object.assign(new Error('EROFS'), { code: 'EROFS' });
       fs.writes.push(text);
       files.set(path, text);

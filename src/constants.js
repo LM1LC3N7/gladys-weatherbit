@@ -80,6 +80,10 @@ export const STATE_READ_TIMEOUT = 2_000;
 export const STATE_RETRY = 10_000;
 // A weather request waits at most this long for /data.
 export const STATE_WAIT = 2_000;
+// The longest wait for the write of a call count (else: the reserve), and
+// for the pending writes of /data in stop().
+export const SAVE_WAIT = 1_000;
+export const STOP_WAIT = 1_000;
 // getConfig() failing: retried from 5 s, doubling, up to 5 minutes.
 export const CONFIG_RETRY_MIN = 5_000;
 export const CONFIG_RETRY_MAX = 5 * 60_000;

@@ -12,9 +12,11 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { logger as sdkLogger } from '@gladysassistant/integration-sdk';
-import { Budget } from './budget.js';
+import { Budget, RESERVE } from './budget.js';
 import {
   ANSWER_BUDGET,
+  BUCKET,
+  BUDGET_WINDOW,
   CALL_GAP,
   CONFIG_RETRY_MAX,
   CONFIG_RETRY_MIN,
@@ -29,10 +31,12 @@ import {
   PAUSE_MAX_429,
   PAUSE_MAX_ERROR,
   PAUSE_MIN,
+  SAVE_WAIT,
   STALE,
   STATE_READ_TIMEOUT,
   STATE_RETRY,
   STATE_WAIT,
+  STOP_WAIT,
   TEST_SPACING,
 } from './constants.js';
 import { normalizeConfig } from './config.js';
@@ -122,6 +126,10 @@ export class WeatherbitApp {
     this.lastTest = -Infinity;
     this.lastStatus = null;
     this.saveFailed = false;
+    this.saveSeq = 0; // number of the last write asked
+    this.written = false; // a write of /data succeeded in this process
+    this.writeReserve = null; // { untilMono, calls, seq } while /data cannot be written
+    this.stopping = null;
     this.everAnswered = false;
     this.refusedId = null; // full hash of the key refused in THIS process
     this.lastKeyId = null;
@@ -190,7 +198,13 @@ export class WeatherbitApp {
     this.publishStatus();
   }
 
-  async stop() {
+  /** Stop: nothing leaves after it; waits for /data at most STOP_WAIT (never hangs). */
+  stop() {
+    this.stopping ??= this.shutdown();
+    return this.stopping;
+  }
+
+  async shutdown() {
     this.closed = true;
     this.gen += 1;
     this.connGen += 1;
@@ -200,7 +214,14 @@ export class WeatherbitApp {
     for (const resolve of this.stateWaiters.splice(0)) resolve();
     // A wait for the spacing ends now: nothing leaves after stop().
     for (const wake of [...this.sleepers]) wake();
-    await this.store.flush();
+    let timer;
+    await Promise.race([
+      this.store.flush(),
+      new Promise((resolve) => {
+        timer = this.timers.setTimeout(resolve, STOP_WAIT);
+      }),
+    ]);
+    this.timers.clearTimeout(timer);
   }
 
   // --- /data -------------------------------------------------------------------
@@ -269,10 +290,14 @@ export class WeatherbitApp {
     });
   }
 
+  /** `raw`: the object of /data, or null when there is no file yet. */
   applyState(raw) {
     const wall = this.now();
     const mono = this.monotonic();
-    const fresh = Object.keys(raw).length === 0;
+    // Only a missing file is a new /data: a `{}` or a file without a readable
+    // count never resets the count (reserve of 2 calls).
+    const fresh = raw === null;
+    raw ??= {};
     const saltOk = typeof raw.salt === 'string' && /^[0-9a-f]{32}$/.test(raw.salt);
     const marks = raw.refused;
     const state = {
@@ -333,6 +358,7 @@ export class WeatherbitApp {
   /** Write the state; resolves true when written, false otherwise (logged). */
   async persist() {
     if (!this.state) return false;
+    const seq = ++this.saveSeq;
     const wall = this.now();
     const mono = this.monotonic();
     const holds = {};
@@ -371,6 +397,9 @@ export class WeatherbitApp {
     try {
       await this.store.save(value);
       this.saveFailed = false;
+      this.written = true;
+      // Written after the last call of the reserve: every call is counted on disk.
+      if (this.writeReserve && seq >= this.writeReserve.seq) this.writeReserve = null;
       return true;
     } catch (err) {
       if (!this.saveFailed) this.logger.warn(`/data/state.json not written: ${err?.code ?? err}`);
@@ -411,7 +440,7 @@ export class WeatherbitApp {
       if (this.stateBroken) this.setStatus(false, T.stateUnreadable);
       return;
     }
-    const gate = this.gate(cfg, { test: false });
+    const gate = this.gate(cfg, { test: false }) ?? this.writeBlock();
     if (gate) {
       this.setStatus(false, gate);
       return;
@@ -449,6 +478,38 @@ export class WeatherbitApp {
       return this.pause.kind === '429' ? T.paused429(left) : T.pausedError(this.pause.reason, left);
     }
     return null;
+  }
+
+  /**
+   * The count of a call could not be written (save() failed or took more than
+   * SAVE_WAIT): may it leave anyway? Never before a write succeeded in this
+   * process (a restart on a /data that cannot be written sends nothing, so
+   * restarts never add calls); after that, a reserve of RESERVE calls per 25
+   * hours, lifted once a write covering them succeeds. Returns the refusal
+   * text, or null (the call is taken from the reserve).
+   */
+  useWriteReserve() {
+    if (!this.written) return T.notWritable;
+    const mono = this.monotonic();
+    let reserve = this.writeReserve;
+    if (!reserve || mono >= reserve.untilMono) {
+      reserve = { untilMono: mono + BUDGET_WINDOW + BUCKET, calls: 0, seq: 0 };
+      this.writeReserve = reserve;
+      this.logger.warn(`/data/state.json not written: only ${RESERVE} calls in 25 hours`);
+    }
+    if (reserve.calls >= RESERVE) return T.reserveUsed(reserve.untilMono - mono);
+    reserve.calls += 1;
+    reserve.seq = this.saveSeq;
+    return null;
+  }
+
+  /** The status while /data cannot be written (null when it can, or calls are left). */
+  writeBlock() {
+    if (!this.saveFailed) return null;
+    if (!this.written) return T.notWritable;
+    const r = this.writeReserve;
+    const left = r ? r.untilMono - this.monotonic() : 0;
+    return r && left > 0 && r.calls >= RESERVE ? T.reserveUsed(left) : null;
   }
 
   setPause(kind, ms, reason) {
@@ -538,8 +599,22 @@ export class WeatherbitApp {
       const gate = this.gate(cfg, { test: test || retried });
       if (gate) throw new TextError(gate);
       this.state.budget.add(this.monotonic());
-      await this.persistWithin(1000);
-      if (this.closed) throw new TextError(T.stopped);
+      // The count is on disk before the first byte leaves (or the reserve).
+      const written = await this.persistWithin(SAVE_WAIT);
+      const unsent = (text) => {
+        this.state.budget.remove();
+        return new TextError(text);
+      };
+      if (this.closed) throw unsent(T.stopped);
+      // The write may have taken most of the time left: nothing leaves then.
+      if (deadline - this.monotonic() < MIN_CALL_TIME) throw unsent(T.noTime);
+      if (!written) {
+        const refusal = this.useWriteReserve();
+        if (refusal) {
+          if (gen === this.gen) this.setStatus(false, refusal);
+          throw unsent(refusal);
+        }
+      }
       // The spacing counts from the instant the request leaves.
       this.lastSent = this.monotonic();
       try {

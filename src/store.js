@@ -1,8 +1,11 @@
 // -----------------------------------------------------------------------------
 // /data/state.json: the calls of the last 24 hours, the pause, the refused
 // key (two salted marks), the last answers (no coordinates, no secret).
-// A missing file is an empty state; an unreadable one is NOT (the caller
-// retries). Writes go through one queue, atomically (temporary file + rename).
+// A missing file is `null` (a new /data); an unreadable one is an error (the
+// caller retries). The size is checked before the file is read. Writes are
+// atomic (temporary file + rename), one at a time: at most one write runs and
+// one waits, a newer state replacing the waiting one (bounded while /data
+// hangs).
 // -----------------------------------------------------------------------------
 
 import { promises as fsPromises } from 'node:fs';
@@ -21,18 +24,24 @@ export class Store {
   constructor({ dir = '/data', fs = fsPromises } = {}) {
     this.fs = fs;
     this.file = join(dir, 'state.json');
-    this.queue = Promise.resolve();
+    this.tail = Promise.resolve(); // the last write queued (never rejects)
+    this.waiting = null; // { text, done }: the write not started yet
   }
 
-  /** Resolves the saved object, `{}` when there is no file yet. */
+  /** Resolves the saved object, `null` when there is no file yet. */
   async read() {
     let text;
     try {
+      const info = await this.fs.stat(this.file);
+      if (info.isDirectory()) throw new UnreadableStateError('EISDIR');
+      if (info.size > MAX_FILE) throw new UnreadableStateError('too large');
       text = await this.fs.readFile(this.file, 'utf8');
     } catch (err) {
-      if (err?.code === 'ENOENT') return {};
+      if (err instanceof UnreadableStateError) throw err;
+      if (err?.code === 'ENOENT') return null;
       throw new UnreadableStateError(err?.code ?? 'read error');
     }
+    // The file may have grown between stat and read.
     if (text.length > MAX_FILE) throw new UnreadableStateError('too large');
     try {
       const value = JSON.parse(text);
@@ -45,21 +54,30 @@ export class Store {
     }
   }
 
-  /** Queue a write of `value` (serialized now); resolves when it is on disk. */
+  /**
+   * Queue a write of `value` (serialized now); resolves when it, or a newer
+   * state that replaced it while waiting, is on disk.
+   */
   save(value) {
     const text = JSON.stringify(value);
-    const run = async () => {
+    if (this.waiting) {
+      this.waiting.text = text;
+      return this.waiting.done;
+    }
+    const entry = { text };
+    entry.done = this.tail.then(async () => {
+      if (this.waiting === entry) this.waiting = null;
       const tmp = `${this.file}.tmp`;
-      await this.fs.writeFile(tmp, text, { mode: 0o600 });
+      await this.fs.writeFile(tmp, entry.text, { mode: 0o600 });
       await this.fs.rename(tmp, this.file);
-    };
-    const done = this.queue.then(run, run);
-    this.queue = done.catch(() => {});
-    return done;
+    });
+    this.waiting = entry;
+    this.tail = entry.done.catch(() => {});
+    return entry.done;
   }
 
   /** Resolves once every queued write ended. */
   flush() {
-    return this.queue;
+    return this.tail;
   }
 }

@@ -19,3 +19,17 @@ uses [semantic versioning](https://semver.org/).
 - A key refused twice in a row is no longer sent; "Test Weatherbit" checks it
   and lifts the refusal. A data set outside the plan (403) is held 24 hours,
   never taken as a refused key.
+
+### Fixed
+
+- A call leaves only once its count is written in `/data`: a write that fails
+  or takes over 1 s sends nothing until a write has succeeded since the start
+  (restarts on a `/data` that cannot be written never add calls), then only a
+  reserve of 2 calls for 25 hours, lifted once a write lands.
+- No call leaves when the write left too little time before Gladys gives up.
+- `stop()` waits for `/data` 1 s at most; writes no longer pile up while
+  `/data` hangs (one runs, one waits with the newest state).
+- `/data` is refused from its size before it is read; an empty `{}` file is
+  not taken as a new one (reserve of 2 calls).
+- The sentinel values of Weatherbit (-999, a pressure or visibility of 0) are
+  left unknown, never published as measures.
