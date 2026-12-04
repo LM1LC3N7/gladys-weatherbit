@@ -6,6 +6,8 @@ uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-04
+
 ### Added
 
 - Weatherbit as the weather provider of Gladys: current conditions and 7 days
@@ -33,3 +35,6 @@ uses [semantic versioning](https://semver.org/).
   not taken as a new one (reserve of 2 calls).
 - The sentinel values of Weatherbit (-999, a pressure or visibility of 0) are
   left unknown, never published as measures.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-weatherbit/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-weatherbit/releases/tag/v0.1.1
