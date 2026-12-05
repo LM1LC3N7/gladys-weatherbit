@@ -6,8 +6,8 @@
     "en": "Unofficial connector: Weatherbit weather, forecasts and alerts, with your API key.",
     "fr": "Non officiel : météo, prévisions et alertes Weatherbit, avec votre clé d'API."
   },
-  "version": "0.1.1",
-  "docker_image": "ghcr.io/lm1lc3n7/gladys-weatherbit:0.1.1",
+  "version": "0.1.2",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-weatherbit:0.1.2",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-weatherbit/main/cover.png",
   "categories": ["environment"],

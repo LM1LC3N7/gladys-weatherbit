@@ -1,6 +1,6 @@
 {
   "name": "gladys-weatherbit",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Weatherbit weather provider for Gladys Assistant: current conditions, daily and hourly forecasts and alerts from the official Weatherbit API v2.0, with the user's own API key, within the quota of the plan.",
   "type": "module",

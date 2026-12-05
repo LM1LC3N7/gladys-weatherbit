@@ -6,6 +6,8 @@ uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
 ### Changed
 
 - Trademark notice for Weatherbit and its logo (README, docs, third-party notices)
@@ -40,5 +42,6 @@ uses [semantic versioning](https://semver.org/).
 - The sentinel values of Weatherbit (-999, a pressure or visibility of 0) are
   left unknown, never published as measures.
 
-[Unreleased]: https://github.com/LM1LC3N7/gladys-weatherbit/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/LM1LC3N7/gladys-weatherbit/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/LM1LC3N7/gladys-weatherbit/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/LM1LC3N7/gladys-weatherbit/releases/tag/v0.1.1
