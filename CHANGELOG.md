@@ -6,6 +6,10 @@ uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Trademark notice for Weatherbit and its logo (README, docs, third-party notices)
+
 ## [0.1.1] - 2026-12-04
 
 ### Added

@@ -91,3 +91,5 @@ answers in the weather format of Gladys: temperature, feels-like, dew point, hum
 and gusts, direction, visibility, cloud cover, UV index, day or night, sunrise and sunset; per day, minimum,
 maximum, condition, rain and its probability; per hour, the same values. A missing or unreadable value is left
 out, never sent as 0.
+
+Weatherbit and its logo are trademarks of Weatherbit, LLC. This integration is unofficial and is not affiliated with, endorsed or sponsored by Weatherbit, LLC.

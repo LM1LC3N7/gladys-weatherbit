@@ -2,6 +2,7 @@
 
 ## Decisions
 
+- **Logo (2026-12-05)**: none. weatherbit.io/terms (no brand rules, no press kit; commercial reuse of site material needs a licence) and no media page found; logo not used, trademark notice kept.
 - Version 0.1.0 set by hand (package.json, lock, manifest, `docker_image`).
   The User-Agent reads the version from package.json.
 - SDK `^0.16.1` (latest on npm on 2026-12-04). Manifest: `gladys_version`

@@ -43,3 +43,5 @@ Code layout and rules: [CLAUDE.md](CLAUDE.md). Changes: [CHANGELOG.md](CHANGELOG
 ## License
 
 Apache-2.0 (see `LICENSE`). No third-party code: see `THIRD_PARTY_NOTICES.md`.
+
+Weatherbit and its logo are trademarks of Weatherbit, LLC. This integration is unofficial and is not affiliated with, endorsed or sponsored by Weatherbit, LLC.

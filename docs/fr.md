@@ -95,3 +95,5 @@ interroge le module, qui répond au format météo de Gladys : température, res
 pression au niveau de la mer, vent et rafales, direction, visibilité, couverture nuageuse, indice UV, jour ou
 nuit, lever et coucher du soleil ; par jour, minimum, maximum, temps, pluie et probabilité ; par heure, les
 mêmes valeurs. Une valeur absente ou illisible est laissée de côté, jamais envoyée comme 0.
+
+Weatherbit et son logo sont des marques de Weatherbit, LLC. Cette intégration est non officielle, sans lien avec Weatherbit, LLC ni approuvée par Weatherbit, LLC.
